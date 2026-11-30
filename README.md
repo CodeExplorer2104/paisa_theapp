@@ -1,6 +1,6 @@
 # Paisa: expense tracker for iPhone
 
-A small, offline-first expense tracker you install on your iPhone from your own GitHub Pages site. There's no server and no account. Your data stays on your phone.
+A small, offline-first expense tracker you install on your iPhone from your own GitHub Pages site. There's no server and no account. Your data stays on your phone, **encrypted with your PIN**.
 
 - **Log payments:** add them by hand, pay through GPay from the app, or paste bank/UPI SMS to log many at once
 - **Auto categories:** an on-device learner picks the category from your own history
@@ -28,6 +28,14 @@ Open the link in **Safari**, tap **Share**, then **Add to Home Screen**. It open
 
 > Use the Home Screen icon every time. On iOS, the Home Screen app and a Safari tab keep **separate** storage, so entries made in one won't show in the other.
 > Download a backup now and then from the Budget tab (**Save backup**). It's your safety net if you change phones or iOS clears the data.
+
+## Security
+- On first open you set a **PIN (4 to 8 digits)**. All data is encrypted with AES-256-GCM, using a key derived from your PIN (PBKDF2-SHA256, 310,000 rounds). The PIN itself is never stored.
+- The app locks after 2 minutes in the background, or when you tap **Budget → Lock now**. After 5 wrong PINs, it makes you wait longer between tries.
+- **Backups are encrypted** with the PIN you have when you save them. To restore one, you need that PIN.
+- **Forgot your PIN?** It can't be recovered. *Forgot PIN → type ERASE* wipes this phone's data so you can start again, and then you can restore a backup if you remember its PIN.
+- **Excel files are not encrypted**, so keep them somewhere private.
+- The website link is public, but it only serves the empty app. Nobody else can see your data.
 
 ## Ways to log payments
 

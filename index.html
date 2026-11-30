@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Paisa">
 <meta name="theme-color" content="#00a862">
-<link rel="manifest" href="manifest.json">
+<link rel="manifest" href="manifest.json" crossorigin="use-credentials">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
 <style>
@@ -93,6 +93,12 @@ nav.tabs .add{color:#fff}nav.tabs .add span{background:var(--g);width:48px;heigh
 .person{display:flex;align-items:center;gap:8px;padding:12px 0;border-bottom:1px solid var(--line)}
 .person:last-child{border-bottom:0}.person .m{flex:1 1 0}.person .btn,.person button.ghost{padding:0 12px;font-size:14px}
 .pos{color:var(--gd)}.neg{color:var(--red)}
+#lock{display:none;position:fixed;inset:0;background:#00a862;color:#fff;z-index:30;place-items:center;padding:24px max(24px,env(safe-area-inset-left))}
+body.locked #lock{display:grid}body.locked .app,body.locked nav.tabs,body.locked .toast,body.locked .scrim{display:none!important}
+.lk{width:100%;max-width:340px;text-align:center}.lk h1{font:600 40px/1 -apple-system,system-ui,sans-serif;margin:0 0 6px}.lk p{margin:0 0 18px;opacity:.92}
+.lk input{font-size:28px;letter-spacing:.35em;text-align:center;background:#fff;color:#0b0b10;border:0;margin-bottom:10px;min-height:56px}
+.lk button{width:100%;background:#0b0b10;color:#fff;font-weight:600;min-height:52px}.lk .lnk{background:none;color:#fff;text-decoration:underline;font-weight:400;margin-top:10px}
+.lk .err{min-height:24px;color:#fff;font-weight:600}
 textarea{min-height:120px;font:13px/1.4 ui-monospace,monospace}
 </style>
 </head>
@@ -114,6 +120,7 @@ textarea{min-height:120px;font:13px/1.4 ui-monospace,monospace}
 </div></nav>
 <div class="scrim" id="scrim"><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
 <div class="toast" id="toast"></div>
+<div id="lock" role="dialog" aria-modal="true" aria-label="Unlock Paisa"></div>
 <script src="xlsx.mini.min.js"></script>
 <script>
 {
@@ -124,8 +131,16 @@ const inr=n=>"₹"+Math.round(n).toLocaleString("en-IN"),inr2=n=>"₹"+(+n).toLo
 const today=()=>new Date().toLocaleDateString("en-CA"),mk=d=>d.slice(0,7);
 const uidg=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 let S={settings:{budget:0,catBudgets:{},people:[]},months:{}},tab="home",cur=mk(today()),q="",fc="",pendingPay=null;
-try{const c=JSON.parse(localStorage.getItem("paisa")||"null");if(c&&c.settings)S=c}catch(e){}
-const cache=()=>{try{localStorage.setItem("paisa",JSON.stringify(S))}catch(e){}};
+/* ---- PIN lock: data is AES-256-GCM encrypted with a key derived from your PIN (PBKDF2, 310k rounds). The PIN itself is never stored. ---- */
+const LS={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v);return true}catch(e){return false}},del:k=>{try{localStorage.removeItem(k)}catch(e){}}};
+const b64=u=>{u=new Uint8Array(u);let s="";for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return btoa(s)},unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function deriveKey(pin,salt){const base=await crypto.subtle.importKey("raw",new TextEncoder().encode(pin),"PBKDF2",false,["deriveKey"]);return crypto.subtle.deriveKey({name:"PBKDF2",salt,iterations:310000,hash:"SHA-256"},base,{name:"AES-GCM",length:256},false,["encrypt","decrypt"])}
+async function seal(text,key,salt){const iv=crypto.getRandomValues(new Uint8Array(12)),ct=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,new TextEncoder().encode(text));return {v:1,salt:b64(salt),iv:b64(iv),ct:b64(ct)}}
+async function unseal(box,key){return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(box.iv)},key,unb64(box.ct))))}
+function norm(d){return {settings:{budget:+d.settings.budget||0,catBudgets:d.settings.catBudgets||{},people:Array.isArray(d.settings.people)?d.settings.people:[],exported:d.settings.exported||{}},months:Object.fromEntries(Object.entries(d.months||{}).filter(([k,v])=>/^\d{4}-\d{2}$/.test(k)&&Array.isArray(v)))}}
+let KEY=null,SALT=null,saving=Promise.resolve(),pendingSMS=null,hiddenAt=0,fails=0;
+const cache=()=>{if(!KEY)return;const txt=JSON.stringify(S),k=KEY,s=SALT;saving=saving.then(async()=>{const box=await seal(txt,k,s);if(!LS.set("paisa.enc",JSON.stringify(box)))note("Couldn't save: storage is full or blocked.")}).catch(()=>note("Couldn't save the last change."))};
+const emptyS=()=>({settings:{budget:0,catBudgets:{},people:[],exported:{}},months:{}});
 function persist(){cache();dirty()}
 const saveMonth=k=>persist("m-"+k,{items:S.months[k]||[]}),saveSet=()=>persist("settings",S.settings);
 const items=k=>S.months[k]||[];
@@ -233,7 +248,8 @@ function budget(){const st=S.settings;return `<section class="card"><h2>Monthly 
  <h2 style="margin-top:20px">Per category <span class="note" style="margin:0">optional</span></h2><div class="two">${CATS.map(([c])=>`<div><label for="cb-${c}">${c}</label><input id="cb-${c}" data-cb="${c}" type="number" inputmode="decimal" min="0" value="${st.catBudgets[c]||""}"></div>`).join("")}</div>
  <div class="acts"><button class="pri" id="saveB">Save budgets</button></div></section>
  <section class="card"><h2>Excel reports</h2><p style="margin:0 0 10px;font-size:15px;color:var(--mute)">An .xlsx file with sheets for the summary, every expense, categories and splits. On iPhone it opens the share sheet: save to Files, or send on WhatsApp or by email.</p><div class="acts" style="margin-top:0"><button class="pri" data-xls="${esc(cur)}">${esc(mlabel(cur))} only</button><button class="ghost" data-xls="all">Everything</button></div></section>
- <section class="card"><h2>Backup</h2><p style="margin:0 0 10px;font-size:15px;color:var(--mute)">Your data lives only on this phone. Keep a backup file in case Safari clears it, or to move to a new phone.</p><div class="acts" style="margin-top:0"><button class="ghost" id="backup">Save backup</button><label class="btn ghost" style="margin:0;color:var(--ink);font-size:15px">Restore backup<input type="file" id="restore" accept=".json,application/json" hidden></label></div></section></section>`}
+ <section class="card"><h2>Security</h2><p style="margin:0 0 10px;font-size:15px;color:var(--mute)">Your data is encrypted with your PIN and locks after 2 minutes away. Excel files you download are not encrypted, so keep them somewhere private.</p><div class="acts" style="margin-top:0"><button class="ghost" id="chPin">Change PIN</button><button class="ghost" id="lockNow">Lock now</button></div></section>
+ <section class="card"><h2>Backup</h2><p style="margin:0 0 10px;font-size:15px;color:var(--mute)">Your data lives only on this phone. Keep a backup file in case Safari clears it, or to move to a new phone. Backups are encrypted: you'll need the PIN you have today to restore one.</p><div class="acts" style="margin-top:0"><button class="ghost" id="backup">Save backup</button><label class="btn ghost" style="margin:0;color:var(--ink);font-size:15px">Restore backup<input type="file" id="restore" accept=".json,application/json" hidden></label></div></section></section>`}
 function saveFile(blob,name){const file=new File([blob],name,{type:blob.type});
  const dl=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000)};
  if(navigator.canShare&&navigator.canShare({files:[file]}))navigator.share({files:[file],title:name}).catch(e=>{if(e&&e.name!=="AbortError")dl()});else dl()}
@@ -302,7 +318,8 @@ function askPaid(){if(!pendingPay)return;const x=pendingPay,t=$("#toast");t.inne
  const done=()=>{t.classList.remove("on");pendingPay=null};
  $("#ty").onclick=()=>{const k=mk(x.date),e=items(k).find(y=>y.id===x.id);if(e){e.status="paid";saveMonth(k)}done();render()};
  $("#tn").onclick=()=>{const k=mk(x.date);S.months[k]=items(k).filter(y=>y.id!==x.id);saveMonth(k);done();render()};$("#tl").onclick=done}
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&pendingPay)askPaid()});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden"){hiddenAt=Date.now();return}
+ if(KEY&&hiddenAt&&Date.now()-hiddenAt>120000)lockNow();else if(KEY&&pendingPay)askPaid()});
 $("#scrim").addEventListener("click",ev=>{if(ev.target.id==="scrim"||ev.target.closest("[data-close]"))closeSheet()});
 document.addEventListener("keydown",ev=>{if(ev.key==="Escape")closeSheet()});
 $("#addBtn").onclick=()=>form();
@@ -319,14 +336,42 @@ $("#view").addEventListener("click",ev=>{const t=ev.target;
  const s=t.closest("[data-settle]");if(s)setTimeout(()=>settleForm(s.dataset.settle),1200);
  if(t.closest("#saveB")){S.settings.budget=+$("#bud").value||0;document.querySelectorAll("[data-cb]").forEach(i=>{if(+i.value)S.settings.catBudgets[i.dataset.cb]=+i.value;else delete S.settings.catBudgets[i.dataset.cb]});saveSet();tab="home";render()}
  const xb=t.closest("[data-xls]");if(xb)excel(xb.dataset.xls);
- if(t.closest("#backup"))saveFile(new Blob([JSON.stringify({app:"paisa",v:1,...S})],{type:"application/json"}),`Paisa-backup-${today()}.json`)});
+ if(t.closest("#backup")){const box=LS.get("paisa.enc");if(!box)return note("Nothing saved yet.");saveFile(new Blob([JSON.stringify({app:"paisa",enc:true,...JSON.parse(box)})],{type:"application/json"}),`Paisa-backup-${today()}.json`)}
+ if(t.closest("#lockNow"))lockNow();
+ if(t.closest("#chPin"))changePin()});
 $("#view").addEventListener("input",ev=>{if(ev.target.id==="q"){q=ev.target.value.toLowerCase();const p=ev.target.selectionStart;render();const n=$("#q");n.focus();n.setSelectionRange(p,p)}});
 $("#view").addEventListener("change",ev=>{if(ev.target.id==="fc"){fc=ev.target.value;render()}
- if(ev.target.id==="restore"){const f=ev.target.files[0];if(!f)return;f.text().then(s=>{const d=JSON.parse(s);if(!d||d.app!=="paisa"||!d.settings||typeof d.months!=="object")throw 0;
-  S={settings:{budget:+d.settings.budget||0,catBudgets:d.settings.catBudgets||{},people:Array.isArray(d.settings.people)?d.settings.people:[],exported:d.settings.exported||{}},months:Object.fromEntries(Object.entries(d.months).filter(([k,v])=>/^\d{4}-\d{2}$/.test(k)&&Array.isArray(v)))};cache();render();note("Backup restored.")}).catch(()=>note("That file isn't a Paisa backup."))}});
-render();
-$("#store").textContent="Saved on this phone only. Download Excel or a backup now and then.";
-{const sp=new URLSearchParams(location.search).get("sms");if(sp){history.replaceState(null,"",location.pathname);tab="log";render();importSheet(sp)}}
+ if(ev.target.id==="restore"){const f=ev.target.files[0];ev.target.value="";if(!f)return;f.text().then(s=>{const d=JSON.parse(s);if(!d||d.app!=="paisa")throw 0;
+  if(!d.enc){if(!d.settings)throw 0;S=norm(d);cache();render();note("Backup restored.");return}
+  openSheet(`<form id="rf"><h3>Unlock backup</h3><p style="font-size:15px;color:var(--mute)">Enter the PIN you were using when this backup was saved.</p><input id="r-pin" type="password" inputmode="numeric" autocomplete="off" aria-label="Backup PIN"><p class="note" id="r-err" style="margin:6px 0 0"></p><div class="acts"><button type="button" class="ghost" data-close>Cancel</button><button class="pri">Restore</button></div></form>`);
+  $("#rf").addEventListener("submit",async e=>{e.preventDefault();$("#r-err").textContent="Checking…";try{const k=await deriveKey($("#r-pin").value,unb64(d.salt));S=norm(await unseal(d,k));cache();closeSheet();render();note("Backup restored.")}catch(x){$("#r-err").textContent="Wrong PIN for this backup."}})}).catch(()=>note("That file isn't a Paisa backup."))}});
+function lockScreen(mode){document.body.classList.add("locked");const L=$("#lock");
+ if(!window.crypto||!crypto.subtle){L.innerHTML=`<div class="lk"><h1>Paisa</h1><p>Open this app from its https:// link (GitHub Pages) so encryption can work.</p></div>`;return}
+ if(mode==="forgot"){L.innerHTML=`<form class="lk" id="lf"><h1>Forgot PIN</h1><p>The PIN can't be recovered: it's the key to your encrypted data. You can erase this phone's data and start fresh, then restore a backup if you remember its PIN.</p><input id="lk-e" placeholder="Type ERASE" autocomplete="off" autocapitalize="characters" style="letter-spacing:.1em;font-size:20px" aria-label="Type ERASE to confirm"><button>Erase and start over</button><button type="button" class="lnk" id="lk-back">Back</button></form>`;
+  $("#lk-back").onclick=()=>lockScreen("unlock");$("#lf").onsubmit=e=>{e.preventDefault();if($("#lk-e").value.trim().toUpperCase()!=="ERASE")return;LS.del("paisa.enc");LS.del("paisa");S=emptyS();lockScreen("setup")};return}
+ const setup=mode==="setup";
+ L.innerHTML=`<form class="lk" id="lf"><h1>Paisa</h1><p>${setup?"Set a PIN (4 to 8 digits). It locks and encrypts your expenses on this phone.":"Enter your PIN"}</p>
+  <input id="lk-1" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off" placeholder="PIN" aria-label="PIN">${setup?`<input id="lk-2" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off" placeholder="Repeat" aria-label="Repeat PIN">`:""}
+  <div class="err" id="lk-err" role="alert"></div><button id="lk-go">${setup?"Set PIN":"Unlock"}</button>${setup?"":`<button type="button" class="lnk" id="lk-f">Forgot PIN?</button>`}</form>`;
+ setTimeout(()=>$("#lk-1")?.focus(),100);if(!setup)$("#lk-f").onclick=()=>lockScreen("forgot");
+ $("#lf").onsubmit=async e=>{e.preventDefault();const p=$("#lk-1").value,err=$("#lk-err"),go=$("#lk-go");
+  if(setup){if(!/^\d{4,8}$/.test(p))return err.textContent="Use 4 to 8 digits.";if(p!==$("#lk-2").value)return err.textContent="The two PINs don't match.";
+   go.disabled=true;err.textContent="Setting up…";SALT=crypto.getRandomValues(new Uint8Array(16));KEY=await deriveKey(p,SALT);
+   try{const old=JSON.parse(LS.get("paisa")||"null");S=old&&old.settings?norm(old):emptyS()}catch(x){S=emptyS()}
+   cache();await saving;LS.del("paisa");unlocked();return}
+  go.disabled=true;err.textContent="Checking…";
+  try{const box=JSON.parse(LS.get("paisa.enc"));const s=unb64(box.salt),k=await deriveKey(p,s);S=norm(await unseal(box,k));KEY=k;SALT=s;fails=0;unlocked()}
+  catch(x){fails++;$("#lk-1").value="";const wait=fails>=5?Math.min(300,15*2**(fails-5)):0;err.textContent=wait?`Wrong PIN. Try again in ${wait}s.`:"Wrong PIN.";setTimeout(()=>{go.disabled=false;err.textContent=wait?"":err.textContent;$("#lk-1").focus()},wait*1000)}}}
+function unlocked(){document.body.classList.remove("locked");$("#lock").innerHTML="";hiddenAt=0;render();
+ if(pendingSMS){const s=pendingSMS;pendingSMS=null;tab="log";render();importSheet(s)}else if(pendingPay)askPaid()}
+function lockNow(){KEY=null;S=emptyS();closeSheet();$("#toast").classList.remove("on");$("#view").innerHTML="";lockScreen("unlock")}
+function changePin(){openSheet(`<form id="cp"><h3>Change PIN</h3><label for="cp0">Current PIN</label><input id="cp0" type="password" inputmode="numeric" autocomplete="off"><label for="cp1">New PIN (4 to 8 digits)</label><input id="cp1" type="password" inputmode="numeric" maxlength="8" autocomplete="off"><label for="cp2">Repeat new PIN</label><input id="cp2" type="password" inputmode="numeric" maxlength="8" autocomplete="off"><p class="note" id="cp-err" style="margin:8px 0 0"></p><div class="acts"><button type="button" class="ghost" data-close>Cancel</button><button class="pri">Change</button></div></form>`);
+ $("#cp").addEventListener("submit",async e=>{e.preventDefault();const er=$("#cp-err"),n=$("#cp1").value;if(!/^\d{4,8}$/.test(n))return er.textContent="Use 4 to 8 digits.";if(n!==$("#cp2").value)return er.textContent="New PINs don't match.";
+  er.textContent="Checking…";try{await saving;const box=JSON.parse(LS.get("paisa.enc"));await unseal(box,await deriveKey($("#cp0").value,unb64(box.salt)))}catch(x){return er.textContent="Current PIN is wrong."}
+  SALT=crypto.getRandomValues(new Uint8Array(16));KEY=await deriveKey(n,SALT);cache();await saving;closeSheet();note("PIN changed. Save a new backup: old backups still use the old PIN.")})}
+$("#store").textContent="Saved and encrypted on this phone only. Download a backup now and then.";
+{const sp=new URLSearchParams(location.search).get("sms");if(sp){history.replaceState(null,"",location.pathname);pendingSMS=sp}}
+S=emptyS();lockScreen(LS.get("paisa.enc")?"unlock":"setup");
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
 }
 </script>
