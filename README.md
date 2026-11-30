@@ -6,6 +6,7 @@ A small, offline-first expense tracker you install on your iPhone from your own 
 - **Auto categories:** an on-device learner picks the category from your own history
 - **Recurring payments:** detects rent, subscriptions and bills, and shows when each is next due
 - **Budgets:** a monthly total plus per-category limits, your daily pace, and how you compare with last month
+- **Smart suggestions:** suggests a budget from your last 3 months (or your income and savings goal), and gives tips on the home screen: safe to spend per day, overspending, rising categories and recurring costs
 - **Splits:** equal splits with friends, balances, and settle-up through GPay
 - **Excel reports:** `.xlsx` downloads for a month or for everything (Summary, Expenses, By category, Splits, Settlements)
 - **Backup and restore:** as a JSON file
