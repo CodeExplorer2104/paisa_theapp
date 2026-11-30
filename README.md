@@ -1,0 +1,59 @@
+# Paisa: expense tracker for iPhone
+
+A small, offline-first expense tracker you install on your iPhone from your own GitHub Pages site. There's no server and no account. Your data stays on your phone.
+
+- **Log payments:** add them by hand, pay through GPay from the app, or paste bank/UPI SMS to log many at once
+- **Auto categories:** an on-device learner picks the category from your own history
+- **Recurring payments:** detects rent, subscriptions and bills, and shows when each is next due
+- **Budgets:** a monthly total plus per-category limits, your daily pace, and how you compare with last month
+- **Splits:** equal splits with friends, balances, and settle-up through GPay
+- **Excel reports:** `.xlsx` downloads for a month or for everything (Summary, Expenses, By category, Splits, Settlements)
+- **Backup and restore:** as a JSON file
+
+## Put it online (GitHub Pages)
+
+```bash
+git init && git add . && git commit -m "Paisa expense tracker"
+git branch -M main
+git remote add origin https://github.com/<you>/paisa.git
+git push -u origin main
+```
+
+Then on GitHub, open **Settings → Pages → Build and deployment**, choose **Deploy from a branch**, then `main` and `/ (root)`, and save.
+Your app will be at `https://<you>.github.io/paisa/`.
+
+## Install on iPhone
+
+Open the link in **Safari**, tap **Share**, then **Add to Home Screen**. It opens full-screen and works offline.
+
+> Use the Home Screen icon every time. On iOS, the Home Screen app and a Safari tab keep **separate** storage, so entries made in one won't show in the other.
+> Download a backup now and then from the Budget tab (**Save backup**). It's your safety net if you change phones or iOS clears the data.
+
+## Ways to log payments
+
+1. **Pay from the app (best):** tap **+**, enter the amount, the place and their UPI ID, then tap **Save & pay in GPay**. GPay opens with everything filled in. When you come back, the app asks whether the payment went through.
+2. **Paste bank SMS:** in your Messages app, copy one or more debit SMS from your bank, then go to **Log → Paste bank SMS**. The app reads the amount, payee, date and UPI reference, suggests a category, and skips credits and anything already logged.
+3. **By hand:** for cash, card, or anything else.
+
+### Why it can't log GPay payments automatically
+Google Pay has no public API for your transaction history, and iOS doesn't let any app read your SMS. No App Store app can do this on iPhone either. Paying from the app or pasting SMS is the closest you can get.
+
+### Optional: iOS Shortcut to open SMS straight in the app
+The app accepts `?sms=<text>`. In **Shortcuts → Automation → Message**, trigger on messages containing "debited", add the action **URL** `https://<you>.github.io/paisa/?sms=` followed by the encoded message (use **URL Encode** on *Shortcut Input → Content*), then **Open URLs**.
+Note: this opens in Safari, which has separate storage from the Home Screen app (see above). So it's mainly useful if you use Paisa as a Safari tab instead.
+
+## How the "learning" works
+All of this runs on your phone and nothing leaves it.
+
+- **Category guesses** use a small naive Bayes classifier trained on your own logged expenses: words in the payee name, the note, and the UPI ID (the UPI ID is weighted strongly). Built-in keyword hints (Swiggy→Food, Uber→Transport, Airtel→Bills, …) act as weak starting knowledge that your history quickly overrides. Every time you correct a category, the next guess learns from it.
+- **Recurring payments** are found by grouping payments to the same UPI ID or payee. A group counts as recurring if the median gap is about a week, a month or a quarter and the amount stays within roughly 20%.
+
+## Files
+| File | What it is |
+|---|---|
+| `index.html` | The whole app (HTML, CSS, JS) |
+| `xlsx.mini.min.js` | SheetJS 0.18.5 (Apache-2.0), used to write the Excel files |
+| `sw.js` | Service worker for offline use |
+| `manifest.json`, `icon-*.png` | Home Screen app metadata and icons |
+
+When you change `index.html`, bump `CACHE` in `sw.js` (`paisa-v2`, …) so phones pick up the new version.
