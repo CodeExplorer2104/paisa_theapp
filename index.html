@@ -143,7 +143,7 @@ async function seal(text,key,salt){const iv=crypto.getRandomValues(new Uint8Arra
 async function unseal(box,key){return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(box.iv)},key,unb64(box.ct))))}
 function norm(d){return {settings:{budget:+d.settings.budget||0,catBudgets:d.settings.catBudgets||{},people:Array.isArray(d.settings.people)?d.settings.people:[],exported:d.settings.exported||{},income:+d.settings.income||0,saveGoal:d.settings.saveGoal??20,
  cats:(()=>{const c=Array.isArray(d.settings.cats)?d.settings.cats.filter(x=>x&&typeof x.name==="string"&&x.name.trim()).map(x=>({name:x.name.trim().slice(0,20),color:/^#[0-9a-f]{6}$/i.test(x.color)?x.color:"#828282",type:x.type==="need"?"need":"want"})):[];const L=c.length?c:defCats();if(!L.some(x=>x.name==="Other"))L.push({name:"Other",color:"#828282",type:"want"});return L})(),
- goals:Array.isArray(d.settings.goals)?d.settings.goals.filter(g=>g&&g.id&&g.name).map(g=>({id:String(g.id),name:String(g.name).slice(0,40),target:+g.target||0,saved:+g.saved||0,by:/^\d{4}-\d{2}-\d{2}$/.test(g.by)?g.by:""})):[],onboarded:!!d.settings.onboarded,lastBackup:typeof d.settings.lastBackup==="string"?d.settings.lastBackup:"",
+ goals:Array.isArray(d.settings.goals)?d.settings.goals.filter(g=>g&&g.id&&g.name).map(g=>({id:String(g.id),name:String(g.name).slice(0,40),target:+g.target||0,saved:+g.saved||0,by:/^\d{4}-\d{2}-\d{2}$/.test(g.by)?g.by:""})):[],onboarded:!!d.settings.onboarded,payday:Math.min(31,Math.max(0,+d.settings.payday||0)),plan:typeof d.settings.plan==="string"?d.settings.plan:"",lastBackup:typeof d.settings.lastBackup==="string"?d.settings.lastBackup:"",
  bills:Array.isArray(d.settings.bills)?d.settings.bills.filter(b=>b&&b.id&&b.name).map(b=>({id:String(b.id),name:String(b.name).slice(0,40),amt:+b.amt||0,day:Math.min(31,Math.max(1,+b.day||1)),cat:String(b.cat||"Bills"),upi:String(b.upi||""),method:b.method||"upi",from:/^\d{4}-\d{2}-\d{2}$/.test(b.from)?b.from:""})):[]},months:Object.fromEntries(Object.entries(d.months||{}).filter(([k,v])=>/^\d{4}-\d{2}$/.test(k)&&Array.isArray(v)))}}
 let KEY=null,SALT=null,saving=Promise.resolve(),pendingSMS=null,hiddenAt=0,fails=0;
 const cache=()=>{if(!KEY)return;const txt=JSON.stringify(S),k=KEY,s=SALT;saving=saving.then(async()=>{const box=await seal(txt,k,s);if(!LS.set("paisa.enc",JSON.stringify(box)))note("Couldn't save: storage is full or blocked.")}).catch(()=>note("Couldn't save the last change."))};
@@ -236,7 +236,7 @@ function suggest(){const cm=mk(today()),ks=Object.keys(S.months).filter(k=>k<cm&
 function tips(){const cm=mk(today());if(cur!==cm)return [];const T=[],L=items(cm).filter(e=>isX(e)),spent=L.reduce((a,e)=>a+mine(e),0),B=+S.settings.budget||0,n=dim(cm),d=+today().slice(8);let inc=+S.settings.income||0;
  const td=today(),due=[...recurring().filter(r=>r.next>=td&&mk(r.next)===cm&&!isBillish(r)),...bills().filter(b=>!billPaid(b,cm)&&(billDue(b,cm)>=td||billLate(b,cm,td))).map(b=>({payee:b.name,amt:b.amt}))],reserve=due.reduce((a,r)=>a+r.amt,0);
  const od=bills().filter(b=>billLate(b,cm,td));if(od.length)T.push(["Bill overdue",od.map(b=>`${esc(b.name)} (${inr(b.amt)}) was due on ${esc(fmtD(billDue(b,cm)))}`).join("; ")+". Pay it or tap Pay to log it.",""]);
- if(!B){const s=suggest();T.push(s?["Set a budget",`Based on ${s.basis}, a budget of about <b>${inr(s.total)}</b> a month fits you.`,"budget"]:["Start logging","Add a few weeks of expenses and Paisa will suggest a budget for you.",""]);}
+ if(!B){const s=suggest();T.push(s?["Pick a plan",`Based on ${s.basis}, about <b>${inr(s.total)}</b> a month fits you. Choose a plan to set it.`,"budget","See plans"]:["Start logging","Add a few weeks of expenses and Paisa will suggest a budget for you.",""]);}
  else{const left=B-spent-reserve,days=n-d+1;
   if(B-spent<=0)T.push(["Over budget",`You're <b>${inr(spent-B)}</b> over. Pause food out, shopping and fun for the rest of the month.`,""]);
   else T.push(["Safe to spend",`About <b>${inr(Math.max(0,left)/days)}</b> a day for the next ${days} day${days>1?"s":""}${reserve?`, after keeping ${inr(reserve)} for ${due.map(r=>esc(r.payee)).join(", ")}`:""}.`,""]);
@@ -334,6 +334,7 @@ function setupWizard(step){step=step||1;const st=S.settings;
  const head=`<div style="display:flex;justify-content:space-between;align-items:center"><span class="note" style="margin:0">Step ${step} of 3</span><button type="button" class="ghost" id="wz-skip" style="min-height:36px">Skip setup</button></div>`;
  if(step===1)openSheet(`<form id="wz">${head}<h3 style="margin-top:8px">How much do you earn a month?</h3><p class="note" style="margin:4px 0 0">Take-home pay after tax. It's used to suggest a budget and track savings. You can skip it.</p>
   <label for="wz-inc">Monthly income (₹)</label><input class="amt num" id="wz-inc" type="number" inputmode="decimal" min="0" value="${st.income||""}" placeholder="0">
+  <label for="wz-pay">Payday (day of the month your salary comes)</label><input id="wz-pay" type="number" inputmode="numeric" min="1" max="31" value="${st.payday||""}" placeholder="e.g. 1">
   <div class="acts"><button class="pri">Next</button></div></form>`);
  if(step===2)openSheet(`<form id="wz">${head}<h3 style="margin-top:8px">What do you pay every month?</h3><p class="note" style="margin:4px 0 0">Tap to add, then fill the amount and the day it's due. You can change these later.</p>
   <div class="chips" style="margin-top:10px" id="wz-pre">${BILLPRESETS.map(([n])=>`<button type="button" class="chip" data-pre="${n}">+ ${n}</button>`).join("")}<button type="button" class="chip" data-pre="">+ Other</button></div>
@@ -350,16 +351,59 @@ function setupWizard(step){step=step||1;const st=S.settings;
   bills().forEach(b=>add(0,0,0,b));$("#wz-pre").onclick=e=>{const b=e.target.closest("[data-pre]");if(!b)return;const p=BILLPRESETS.find(x=>x[0]===b.dataset.pre)||["","Bills",1];add(p[0],CC[p[1]]?p[1]:"Other",p[2])};
   $("#wz").onsubmit=e=>{e.preventDefault();st.bills=[...rows.children].map(r=>({id:r.dataset.id,name:r.querySelector("[data-k=n]").value.trim(),amt:+r.querySelector("[data-k=a]").value||0,day:Math.min(31,Math.max(1,+r.querySelector("[data-k=d]").value||1)),cat:r.dataset.cat,upi:"",method:"upi",from:(bills().find(b=>b.id===r.dataset.id)||{}).from||today()})).filter(b=>b.name&&b.amt>0);
    if(st.bills.some(b=>b.name==="Rent"))st.bills.forEach(b=>{if(b.name==="Rent")b.cat=CC.Rent?"Rent":b.cat});setupWizard(3)}}
- if(step===1)$("#wz").onsubmit=e=>{e.preventDefault();st.income=+$("#wz-inc").value||0;setupWizard(2)};
- if(step===3)$("#wz").onsubmit=e=>{e.preventDefault();const inc=+st.income||0,g=(st.saveGoal??20)/100;if(inc&&!st.budget)st.budget=r100(inc*(1-g));done();note("All set. Tap + to add your first expense.")}}
+ if(step===1)$("#wz").onsubmit=e=>{e.preventDefault();st.income=+$("#wz-inc").value||0;st.payday=Math.min(31,Math.max(0,Math.round(+$("#wz-pay").value||0)));setupWizard(2)};
+ if(step===3)$("#wz").onsubmit=e=>{e.preventDefault();const inc=+st.income||0,g=(st.saveGoal??20)/100;if(inc&&!st.budget){const p=plans().list.reduce((b,x)=>Math.abs((x.rate||0)-g)<Math.abs((b.rate||0)-g)?x:b,plans().list[0]);if(p){st.budget=p.total;st.catBudgets={...p.cats};st.plan=p.name}else st.budget=r100(inc*(1-g))}done();note("All set. Tap + to add your first expense.")}}
 /* ---- quick picks: your recent places ---- */
 function recents(){const seen=new Set(),out=[];const all=Object.keys(S.months).sort().reverse().flatMap(k=>[...items(k)].filter(isX).sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id)));for(const e of all){const key=(e.payee||"").toLowerCase();if(!key||seen.has(key))continue;seen.add(key);out.push(e);if(out.length>=8)break}return out}
+
+/* ---- plans ---- */
+function baseAvg(){const cm=mk(today()),ks=Object.keys(S.months).filter(k=>k<cm&&items(k).some(isX)).sort().slice(-3),avg={};
+ if(ks.length){ks.forEach(k=>{const c=catSpend(k);for(const x in c)avg[x]=(avg[x]||0)+c[x]/ks.length});return {avg,basis:ks.length>1?`your last ${ks.length} months`:"last month"}}
+ const d=+today().slice(8),c=catSpend(cm);if(Object.keys(c).length&&d>=7){for(const x in c)avg[x]=c[x]/d*dim(cm);return {avg,basis:"this month so far"}}return {avg:{},basis:""}}
+function incomeBase(){return +S.settings.income||inK(shiftM(mk(today()),-1))||inK(mk(today()))||0}
+function plans(){const {avg,basis}=baseAvg(),inc=incomeBase(),fixed={};
+ recurring().filter(r=>r.every==="Monthly"&&!isBillish(r)).forEach(r=>fixed[r.cat]=(fixed[r.cat]||0)+r.amt);bills().forEach(b=>fixed[b.cat]=(fixed[b.cat]||0)+b.amt);
+ const cats=CATS.map(([c])=>c),need={},wantW={};
+ cats.forEach(c=>{if(NEEDS.includes(c)){const v=Math.max(avg[c]||0,fixed[c]||0);if(v)need[c]=r100(v)}else wantW[c]=avg[c]||0});
+ if(!sum(wantW))cats.filter(c=>!NEEDS.includes(c)).forEach(c=>wantW[c]=RULE[c]||.02);const W=sum(wantW),needT=sum(need),out=[];
+ const build=(name,desc,room)=>{const cb={...need};for(const c in wantW){const v=Math.max(Math.floor(room*wantW[c]/W/100)*100,r100(fixed[c]||0));if(v)cb[c]=v}const total=sum(cb);return {name,desc,cats:cb,total}};
+ if(inc){[[.2,"Balanced","Save 20% of your income: the classic 50/30/20 rule."],[.3,"Saver","Save 30%. A little less eating out and shopping."],[.4,"Super saver","Save 40%. Only essentials and a small fun budget."]].forEach(([s,n,d])=>{const p=build(n,d,Math.max(0,inc*(1-s)-needT));p.save=inc-p.total;p.rate=p.save/inc;out.push(p)})}
+ else if(Object.keys(avg).length){const wa=sum(Object.fromEntries(Object.entries(avg).filter(([c])=>!NEEDS.includes(c))));
+  [[1,"As usual","Keep spending like "+basis+"."],[.85,"Trim","Cut flexible spending by 15%."],[.7,"Tight","Cut flexible spending by 30%."]].forEach(([f,n,d])=>{const p=build(n,d,wa*f);p.save=sum(avg)-p.total;out.push(p)})}
+ return {list:out,inc,basis,needT}}
+function plansCard(){const st=S.settings,P=plans(),n=dim(mk(today()));
+ return `<section class="card"><h2>Choose a plan</h2>
+ <div class="two"><div><label for="inc">Monthly income (₹)</label><input id="inc" type="number" inputmode="decimal" min="0" value="${st.income||""}" placeholder="e.g. 60000"></div><div><label for="payday">Payday (day of month)</label><input id="payday" type="number" inputmode="numeric" min="1" max="31" value="${st.payday||""}" placeholder="e.g. 1"></div></div>
+ ${P.list.length?P.list.map((p,i)=>`<div style="border:2px solid ${st.plan===p.name?"var(--g)":"var(--line)"};border-radius:16px;padding:14px;margin-top:12px;background:var(--bg)">
+  <div class="t" style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:17px">${esc(p.name)}${st.plan===p.name?' <span class="pos" style="font-size:13px">✓ current</span>':""}</b><b class="num">${inr(p.total)}<span class="note" style="margin:0">/month</span></b></div>
+  <p style="margin:4px 0 8px;font-size:15px;color:var(--mute)">${esc(p.desc)}</p>
+  <div class="stats"><div><span>${P.inc?"You save":"Saves vs usual"}</span><b class="${p.save>=0?"pos":"neg"}">${inr(Math.abs(p.save))}</b></div><div><span>Per day</span><b>${inr(p.total/n)}</b></div><div><span>Fixed costs</span><b>${inr(P.needT)}</b></div></div>
+  ${P.inc&&P.needT>p.total?`<p class="neg" style="font-size:14px;margin:8px 0 0">Your fixed costs are more than this plan allows.</p>`:""}
+  <details style="margin-top:8px"><summary style="cursor:pointer;font-size:14px;color:var(--gd)">See category limits</summary>${Object.entries(p.cats).sort((a,b)=>b[1]-a[1]).map(([c,v])=>`<div class="crow" style="margin:6px 0"><div class="t"><span>${esc(c)} <em>${NEEDS.includes(c)?"need":"want"}${baseAvg().avg[c]!=null?" · usually "+inr(baseAvg().avg[c]):""}</em></span><b class="num">${inr(v)}</b></div></div>`).join("")}</details>
+  <div class="acts" style="margin-top:10px"><button class="${st.plan===p.name?"ghost":"pri"}" data-plan="${i}">${st.plan===p.name?"Apply again":"Use this plan"}</button></div></div>`).join("")
+  :`<p class="empty">Enter your monthly income above, or log a week of spending, to see plans.</p>`}
+ ${P.basis?`<p class="note" style="margin:10px 0 0">Needs use ${esc(P.basis)} and your fixed bills. Wants share what's left.</p>`:""}</section>`}
+/* ---- today dashboard ---- */
+function todayCard(){const td=today(),cm=mk(td),d=+td.slice(8),n=dim(cm),B=+S.settings.budget||0,L=items(cm).filter(isX);
+ const spentToday=L.filter(e=>e.date===td).reduce((a,e)=>a+mine(e),0),spentBefore=L.filter(e=>e.date<td).reduce((a,e)=>a+mine(e),0);
+ const upcoming=[...bills().filter(b=>!billPaid(b,cm)&&!billSkip(b,cm)).map(b=>({name:b.name,amt:b.amt,date:billDue(b,cm)<td?td:billDue(b,cm),late:billDue(b,cm)<td})),
+  ...bills().filter(b=>billDue(b,shiftM(cm,1))<=new Date(Date.now()+10*864e5).toLocaleDateString("en-CA")).map(b=>({name:b.name,amt:b.amt,date:billDue(b,shiftM(cm,1))})),
+  ...recurring().filter(r=>!isBillish(r)&&r.next>=td).map(r=>({name:r.payee,amt:r.amt,date:r.next}))].sort((a,b)=>a.date.localeCompare(b.date));
+ const reserve=upcoming.filter(u=>mk(u.date)===cm).reduce((a,u)=>a+u.amt,0),daysLeft=n-d+1;
+ let can=null;if(B){const perDay=Math.max(0,B-spentBefore-reserve)/daysLeft;can=perDay-spentToday}
+ const wd=(new Date(td+"T12:00").getDay()+6)%7,ws=new Date(Date.now()-wd*864e5).toLocaleDateString("en-CA"),week=Object.values(S.months).flat().filter(e=>isX(e)&&e.date>=ws&&e.date<=td).reduce((a,e)=>a+mine(e),0),wlim=B?B/n*7:0;
+ const pd=+S.settings.payday;let pay="";if(pd){let p=new Date(td+"T12:00");const dd=Math.min(pd,dim(cm));if(d>dd){p.setMonth(p.getMonth()+1,1);p.setDate(Math.min(pd,dim(mk(p.toLocaleDateString("en-CA")))))}else p.setDate(dd);const left=Math.round((p-new Date(td+"T12:00"))/864e5);pay=left?`Payday in ${left} day${left>1?"s":""} (${fmtD(p.toLocaleDateString("en-CA"))})`:"Payday today 🎉"}
+ const soon=upcoming.filter(u=>u.date<=new Date(Date.now()+10*864e5).toLocaleDateString("en-CA")).slice(0,4);
+ return `<section class="card" style="margin-top:4px"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap"><h2 style="margin:0;font-size:20px">${esc(new Date(td+"T12:00").toLocaleDateString("en-IN",{weekday:"long",day:"numeric",month:"long"}))}</h2><span class="note" style="margin:0">Day ${d} of ${n}${pay?" · "+esc(pay):""}</span></div>
+ <div class="stats" style="margin-top:12px"><div><span>Can spend today</span><b class="${can!=null&&can<0?"neg":"pos"}">${can==null?"—":can<0?"−"+inr(-can):inr(can)}</b></div><div><span>Spent today</span><b>${inr(spentToday)}</b></div><div><span>This week</span><b class="${wlim&&week>wlim?"neg":""}">${inr(week)}</b>${wlim?`<span>of ${inr(wlim)}</span>`:""}</div></div>
+ ${can==null?`<p class="note" style="margin:8px 0 0">Choose a plan in the Budget tab to see your daily limit.</p>`:can<0?`<p class="note" style="margin:8px 0 0">Over today's share. Spending a bit less over the next few days evens it out.</p>`:""}
+ ${soon.length?`<div style="margin-top:12px"><b style="font-size:14px">Coming up</b>${soon.map(u=>{const dl=Math.round((new Date(u.date+"T12:00")-new Date(td+"T12:00"))/864e5);return `<div class="crow" style="margin:6px 0"><div class="t"><span>${esc(u.name)} <em class="${u.late?"neg":""}">${u.late?"overdue":dl===0?"today":dl===1?"tomorrow":esc(new Date(u.date+"T12:00").toLocaleDateString("en-IN",{weekday:"short",day:"numeric",month:"short"}))+" · in "+dl+" days"}</em></span><b class="num">${inr(u.amt)}</b></div></div>`}).join("")}</div>`:""}</section>`}
 
 function home(){const L=items(cur).filter(e=>isX(e)),spent=L.reduce((a,e)=>a+mine(e),0),B=+S.settings.budget||0,n=dim(cur),isNow=cur===mk(today());
  const dayN=isNow?+today().slice(8):n,pace=dayN/n,pct=B?spent/B:0;
  const prevL=items(shiftM(cur,-1)).filter(e=>isX(e)),prevSame=prevL.filter(e=>+e.date.slice(8)<=dayN).reduce((a,e)=>a+mine(e),0),prevAll=prevL.reduce((a,e)=>a+mine(e),0);
  const diff=spent-prevSame,proj=isNow&&dayN?spent/dayN*n:spent,avg=dayN?spent/dayN:0;
- const pk=shiftM(mk(today()),-1);let h="";
+ const pk=shiftM(mk(today()),-1);let h=isNow?todayCard():"";
  if(cur===mk(today())&&items(pk).length&&!(S.settings.exported||{})[pk])h+=`<section class="card" style="background:var(--mist)"><h2>${esc(mlabel(pk))} is done</h2><p style="margin:0 0 10px;font-size:15px">Download its Excel report: every expense, category totals, budget and splits.</p><button class="pri" data-xls="${esc(pk)}">Download ${esc(mlabel(pk))} Excel</button></section>`;
  h+=`<section class="hero"><small>${isNow?"Spent so far":"Spent"} in ${esc(mlabel(cur))} (your share)</small><div class="big">${inr(spent)}</div>`;
  if(B){h+=`<div class="bar" role="img" aria-label="${Math.round(pct*100)}% of budget used"><i class="${pct>1?"over":""}" style="width:${Math.min(pct,1)*100}%"></i>${isNow?`<u style="left:${pace*100}%" title="Where you'd be at an even pace"></u>`:""}</div><div class="hrow"><span>${pct>1?`<b>${inr(spent-B)} over</b> budget`:`<b>${inr(B-spent)}</b> left of ${inr(B)}`}</span>${isNow?`<span>${n-dayN?n-dayN+" days to go":"Last day of the month"}</span>`:""}</div>`}
@@ -396,14 +440,7 @@ function split(){const P=S.settings.people;let h=`<section class="card"><h2>Frie
  h+=`<div class="acts"><button class="pri" id="addP">Add person</button></div></section>`;
  if(P.length)h+=`<p class="note">Overall: ${net>=0?"people owe you":"you owe"} <b class="num">${inr2(Math.abs(net))}</b>. Equal splits only; your budget counts just your share.</p>`;
  return h}
-function budget(){const st=S.settings,sg=suggest();return `<section class="card"><h2>Suggested budget</h2>
- <div class="two"><div><label for="inc">Monthly income (₹, optional)</label><input id="inc" type="number" inputmode="decimal" min="0" value="${st.income||""}" placeholder="e.g. 60000"></div><div><label for="sg">Savings goal (%)</label><input id="sg" type="number" inputmode="numeric" min="0" max="90" value="${st.saveGoal??20}"></div></div>
- ${sg?`<p style="font-size:15px;margin:14px 0 6px">Based on ${esc(sg.basis)}:</p><table style="width:100%;border-collapse:collapse;font-size:15px"><tr style="color:var(--mute);font-size:13px"><td>Category</td><td style="text-align:right">${Object.keys(sg.avg).length?"You spend":""}</td><td style="text-align:right">Suggested</td></tr>
- ${Object.entries(sg.cats).sort((a,b)=>b[1]-a[1]).map(([c,v])=>`<tr style="border-top:1px solid var(--line)"><td style="padding:6px 0">${esc(c)} <span class="note" style="margin:0">${NEEDS.includes(c)?"need":"want"}</span></td><td class="num" style="text-align:right">${sg.avg[c]!=null?inr(sg.avg[c]):""}</td><td class="num" style="text-align:right"><b>${inr(v)}</b></td></tr>`).join("")}
- <tr style="border-top:2px solid var(--ink)"><td style="padding:8px 0"><b>Total</b></td><td class="num" style="text-align:right">${Object.keys(sg.avg).length?inr(sum(sg.avg)):""}</td><td class="num" style="text-align:right"><b>${inr(sg.total)}</b></td></tr></table>
- ${sg.inc?`<p class="note" style="margin:8px 0 0">Leaves about ${inr(sg.inc-sg.total)} (${Math.round((1-sg.total/sg.inc)*100)}%) of your income for savings.</p>`:""}${sg.msg?`<p style="font-size:14px;margin:8px 0 0">${esc(sg.msg)}</p>`:""}
- <p class="note" style="margin:6px 0 0">Needs keep your usual amount. Wants are trimmed by 10% to nudge savings.</p><div class="acts"><button class="pri" id="useSg">Use these budgets</button></div>`
- :`<p class="empty">Log a week or more of spending, or enter your income, and Paisa will suggest a budget.</p>`}</section>
+function budget(){const st=S.settings;return `${plansCard()}
  <section class="card"><h2>Savings goals</h2>${goals().length?goalRows(false):`<p class="empty">Saving for something? Add a goal and track it here.</p>`}<div class="acts"><button class="pri" id="addGoal">Add a goal</button></div></section>
  <section class="card"><h2>Fixed bills</h2><p style="margin:0 0 6px;font-size:15px;color:var(--mute)">Rent, EMI, Wi-Fi, maid, school fees: anything you pay every month. They show up as a checklist on Home and are set aside before "safe to spend".</p>
  ${bills().length?[...bills()].sort((a,b)=>a.day-b.day).map(b=>`<button class="item" data-billedit="${esc(b.id)}"><span class="dot" style="background:${CC[b.cat]||"#828282"}">${esc(b.name[0]||"?")}</span><span class="m"><b>${esc(b.name)}</b><span>${esc(b.cat)} · due on the ${b.day}${[,"st","nd","rd"][b.day%10]&&![11,12,13].includes(b.day)?[,"st","nd","rd"][b.day%10]:"th"}</span></span><span class="a num"><b>${inr(b.amt)}</b></span></button>`).join("")+`<p class="note" style="margin:6px 0 0">Total ${inr(bills().reduce((a,b)=>a+b.amt,0))} a month</p>`:`<p class="empty">No fixed bills yet.</p>`}
@@ -460,6 +497,7 @@ function form(e,pre){const ed=!!e;let picked=ed||!!(pre&&pre.cat);e=e||{amt:"",c
  ${P.length?`<label for="f-paid">Who paid</label><select id="f-paid"><option value="me">Me</option>${P.map(p=>`<option value="${esc(p.id)}" ${p.id===e.paidBy?"selected":""}>${esc(p.name)}</option>`).join("")}</select>
  <label>Split equally with</label><div class="chips" id="f-split">${P.map(p=>`<button type="button" class="chip" aria-pressed="${(e.split||[]).includes(p.id)}" data-p="${esc(p.id)}">${esc(p.name)}</button>`).join("")}</div><p class="note" id="sharei" style="margin:6px 0 0"></p>`:""}
  <label for="f-note">Note</label><input id="f-note" value="${esc(e.note||"")}" placeholder="Optional">
+ <label style="display:flex;align-items:center;gap:10px;font-size:15px;color:var(--ink);margin-top:14px;cursor:pointer"><input type="checkbox" id="f-rep" style="width:22px;min-height:22px;flex:none" ${e.billId&&bills().some(b=>b.id===e.billId)?"checked":""}> Repeats every month <span class="note" style="margin:0">rent, EMI, subscriptions…</span></label>
  <div class="acts"><a class="btn gpay" id="f-gpay" href="#">Save &amp; pay in GPay</a><button class="pri" type="submit">${ed?"Save changes":"Save"}</button>${ed?`<button type="button" class="danger" id="f-del">Delete</button>`:""}</div>
  <p class="note" id="gpnote" style="margin:8px 0 0"></p></form>`);
  const f=$("#f"),cat=()=>f.querySelector("#f-cat [aria-pressed=true]")?.dataset.c||"Other";
@@ -475,7 +513,10 @@ function form(e,pre){const ed=!!e;let picked=ed||!!(pre&&pre.cat);e=e||{amt:"",c
  $("#f-payee").addEventListener("change",()=>{const p=payees()[$("#f-payee").value];if(p&&!ed){if(p.upi&&!$("#f-upi").value)$("#f-upi").value=p.upi;if(p.method)$("#f-method").value=p.method;sync()}});
  f.addEventListener("click",ev=>{const c=ev.target.closest("[data-c]");if(c){picked=true;$("#mlhint").textContent="";f.querySelectorAll("#f-cat .chip").forEach(b=>b.setAttribute("aria-pressed",b===c));sync()}const p=ev.target.closest("[data-p]");if(p){p.setAttribute("aria-pressed",p.getAttribute("aria-pressed")!=="true");sync()}});
  const collect=st=>({id:e.id||uidg(),t:"exp",amt:Math.round(+$("#f-amt").value*100)/100,payee:$("#f-payee").value.trim(),cat:cat(),method:$("#f-method").value,date:$("#f-date").value||today(),upi:$("#f-upi").value.trim(),paidBy:$("#f-paid")?.value||"me",split:[...f.querySelectorAll("#f-split [aria-pressed=true]")].map(b=>b.dataset.p),note:$("#f-note").value.trim(),status:st,billId:e.billId||""});
- const put=x=>{if(ed){const ok=mk(e.date);S.months[ok]=items(ok).filter(y=>y.id!==e.id);saveMonth(ok)}const k=mk(x.date);S.months[k]=[...items(k).filter(y=>y.id!==x.id),x];saveMonth(k);cur=k};
+ const rep=x=>{const on=$("#f-rep").checked,ex=x.billId&&bills().find(b=>b.id===x.billId);
+  if(on&&!ex){const b={id:uidg(),name:x.payee||x.cat,amt:x.amt,day:+x.date.slice(8),cat:x.cat,upi:x.upi||"",method:x.method,from:x.date};S.settings.bills=[...bills(),b];x.billId=b.id;saveSet();note(`${b.name} added to your monthly bills (due on day ${b.day}).`)}
+  else if(!on&&ex){S.settings.bills=bills().filter(b=>b.id!==ex.id);x.billId="";saveSet()}return x};
+ const put=x=>{rep(x);if(ed){const ok=mk(e.date);S.months[ok]=items(ok).filter(y=>y.id!==e.id);saveMonth(ok)}const k=mk(x.date);S.months[k]=[...items(k).filter(y=>y.id!==x.id),x];saveMonth(k);cur=k};
  f.addEventListener("submit",ev=>{ev.preventDefault();if(!(+$("#f-amt").value>0))return $("#f-amt").focus();put(collect(e.status||"paid"));closeSheet();render()});
  $("#f-gpay").addEventListener("click",ev=>{if(!(+$("#f-amt").value>0)){ev.preventDefault();return}const x=collect("pending");put(x);pendingPay=x;closeSheet();render();setTimeout(askPaid,1500)});
  if(ed)$("#f-del").addEventListener("click",()=>delEntry(e));
@@ -516,7 +557,7 @@ $("#view").addEventListener("click",ev=>{const t=ev.target;
  const ep=t.closest("[data-editp]");if(ep)personForm(person(ep.dataset.editp));
  const m=t.closest("[data-mark]");if(m)settleForm(m.dataset.mark);
  const s=t.closest("[data-settle]");if(s)setTimeout(()=>settleForm(s.dataset.settle),1200);
- if(t.closest("#useSg")){const sg=suggest();if(sg){S.settings.budget=sg.total;S.settings.catBudgets={...sg.cats};saveSet();tab="home";render();note("Budgets set from your suggestion.")}}
+ const pb=t.closest("[data-plan]");if(pb){const p=plans().list[+pb.dataset.plan];if(p){S.settings.budget=p.total;S.settings.catBudgets={...p.cats};S.settings.plan=p.name;saveSet();tab="home";render();note(`${p.name} plan applied: ${inr(p.total)} a month.`)}}
  if(t.closest("#saveB")){S.settings.budget=+$("#bud").value||0;document.querySelectorAll("[data-cb]").forEach(i=>{if(+i.value)S.settings.catBudgets[i.dataset.cb]=+i.value;else delete S.settings.catBudgets[i.dataset.cb]});saveSet();tab="home";render()}
  const xb=t.closest("[data-xls]");if(xb)excel(xb.dataset.xls);
  if(t.closest("#backup")){const box=LS.get("paisa.enc");if(!box)return note("Nothing saved yet.");saveFile(new Blob([JSON.stringify({app:"paisa",enc:true,...JSON.parse(box)})],{type:"application/json"}),`Paisa-backup-${today()}.json`);S.settings.lastBackup=today();saveSet()}
@@ -524,7 +565,7 @@ $("#view").addEventListener("click",ev=>{const t=ev.target;
  if(t.closest("#chPin"))changePin()});
 $("#view").addEventListener("input",ev=>{if(ev.target.id==="q"){q=ev.target.value.toLowerCase();const p=ev.target.selectionStart;render();const n=$("#q");n.focus();n.setSelectionRange(p,p)}});
 $("#view").addEventListener("change",ev=>{if(ev.target.id==="fc"){fc=ev.target.value;render()}
- if(ev.target.id==="inc"||ev.target.id==="sg"){S.settings.income=+$("#inc").value||0;S.settings.saveGoal=Math.min(90,Math.max(0,+$("#sg").value||0));saveSet();render()}
+ if(ev.target.id==="inc"||ev.target.id==="payday"){S.settings.income=+$("#inc").value||0;S.settings.payday=Math.min(31,Math.max(0,Math.round(+$("#payday").value||0)));saveSet();render()}
  if(ev.target.id==="restore"){const f=ev.target.files[0];ev.target.value="";if(!f)return;f.text().then(s=>{const d=JSON.parse(s);if(!d||d.app!=="paisa")throw 0;
   if(!d.enc){if(!d.settings)throw 0;S=norm(d);cache();render();note("Backup restored.");return}
   openSheet(`<form id="rf"><h3>Unlock backup</h3><p style="font-size:15px;color:var(--mute)">Enter the PIN you were using when this backup was saved.</p><input id="r-pin" type="password" inputmode="numeric" autocomplete="off" aria-label="Backup PIN"><p class="note" id="r-err" style="margin:6px 0 0"></p><div class="acts"><button type="button" class="ghost" data-close>Cancel</button><button class="pri">Restore</button></div></form>`);

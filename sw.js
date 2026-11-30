@@ -1,5 +1,5 @@
 // Offline support. Pages load from the network first (so updates show at once) and fall back to the cache when offline.
-const CACHE = "paisa-v7";
+const CACHE = "paisa-v8";
 const FILES = ["./", "index.html", "xlsx.mini.min.js", "manifest.json", "icon-180.png", "icon-192.png", "icon-512.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))); self.clients.claim(); });
