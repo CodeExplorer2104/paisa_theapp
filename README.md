@@ -8,7 +8,8 @@ A small, offline-first expense tracker you install on your iPhone from your own 
 - **Budgets:** a monthly total plus per-category limits, your daily pace, and how you compare with last month
 - **Today dashboard:** today's date, how much you can spend today, spent today, this week against your weekly limit, payday countdown and upcoming bills
 - **Plans:** Balanced (save 20%), Saver (30%) and Super saver (40%), or As usual, Trim and Tight without income; one tap sets all the limits
-- **Repeats every month:** tick it on any expense to turn it into a monthly bill
+- **Fixed payments:** for fixed categories (Rent, Bills, EMI, or any category you mark as fixed), choose which month you're paying for and whether it repeats every month
+- **Your own plan:** set how much to save; see your usual and the ideal spend for each category, then set your own limits (or let Paisa fill them)
 - **Easy setup:** a 3-step setup the first time (income, monthly bills, savings goal) that sets your budget for you
 - **Money in:** log salary and other income; the home screen shows in, out and what's left
 - **Fixed bills:** set rent, EMI, Wi-Fi and so on, with due dates; a checklist on Home with one-tap Pay
