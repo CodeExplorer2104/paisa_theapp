@@ -365,17 +365,30 @@ function incomeBase(){return +S.settings.income||inK(shiftM(mk(today()),-1))||in
 function fixedByCat(){const f={};recurring().filter(r=>r.every==="Monthly"&&!isBillish(r)).forEach(r=>f[r.cat]=(f[r.cat]||0)+r.amt);bills().forEach(b=>f[b.cat]=(f[b.cat]||0)+b.amt);return f}
 function autoLimits(total){const {avg}=baseAvg(),fx=fixedByCat(),need={},w={};CATS.forEach(([c])=>{if(NEEDS.includes(c)){const v=Math.max(avg[c]||0,fx[c]||0);if(v)need[c]=r100(v)}else w[c]=avg[c]||0});
  if(!sum(w))CATS.forEach(([c])=>{if(!NEEDS.includes(c))w[c]=RULE[c]||.02});const room=Math.max(0,total-sum(need)),W=sum(w),out={...need};for(const c in w){const v=Math.max(Math.floor(room*w[c]/W/100)*100,r100(fx[c]||0));if(v)out[c]=v}return out}
+function splitPlan(inc,sv){const {avg}=baseAvg(),fx=fixedByCat(),fixedT=sum(fx),left=inc-sv-fixedT,out={},w={};
+ CATS.forEach(([c])=>{if(fx[c])out[c]=Math.ceil(fx[c]);if(!FIXEDC.includes(c)||!fx[c])w[c]=Math.max(0,(avg[c]||0)-(fx[c]||0))});
+ if(!sum(w))CATS.forEach(([c])=>{if(!(FIXEDC.includes(c)&&fx[c]))w[c]=RULE[c]||.02});const W=sum(w);
+ const hist=Object.keys(avg).length;if(left>0)for(const c in w){let v=Math.floor(left*w[c]/W/100)*100;if(hist)v=Math.min(v,r100(w[c]));if(v)out[c]=(out[c]||0)+v}return {out,fixedT,left,fx}}
+function fillSplit(){const inc=incomeBase();if(!inc)return;const sv=+$("#saveAmt").value||0,{out}=splitPlan(inc,sv);document.querySelectorAll("[data-cb]").forEach(i=>i.value=out[i.dataset.cb]||"")}
 function myPlanCard(){const st=S.settings,inc=incomeBase(),{avg}=baseAvg(),fx=fixedByCat(),save=st.saveAmt!=null&&st.saveAmt!==""?+st.saveAmt:(inc?r100(inc*.2):"");
  return `<section class="card"><h2>Or make your own plan</h2><p style="margin:0 0 6px;font-size:15px;color:var(--mute)">Decide how much to save, then set a limit for each category. The ideal column is a common guideline for your income.</p>
  <label for="saveAmt">How much do you want to save each month? (₹)</label><input class="amt num" id="saveAmt" type="number" inputmode="decimal" min="0" value="${save}" placeholder="0">
  ${inc?`<div class="chips" style="margin-top:8px">${[10,20,30,40,50].map(p=>`<button type="button" class="chip" data-savep="${p}">${p}% · ${inr(inc*p/100)}</button>`).join("")}</div>`:`<p class="note" style="margin:6px 0 0">Add your income in "Choose a plan" above to see percentages and ideal amounts.</p>`}
- <div class="acts"><button class="ghost" id="autoFill">Fill limits for me</button></div>
+ <div id="planCalc" style="margin-top:12px"></div>
+ <div class="acts"><button class="ghost" id="autoFill">Split it again for me</button></div>
  <table style="width:100%;border-collapse:collapse;font-size:15px;margin-top:10px"><tr style="color:var(--mute);font-size:13px"><td>Category</td><td style="text-align:right">Usually</td><td style="text-align:right">${inc?"Ideal":""}</td><td style="text-align:right;width:34%">Your limit</td></tr>
  ${CATS.map(([c])=>{const ideal=inc&&RULE[c]?r100(inc*RULE[c]):0;return `<tr style="border-top:1px solid var(--line)"><td style="padding:6px 0">${esc(c)}<br><span class="note" style="margin:0">${NEEDS.includes(c)?"need":"want"}${fx[c]?" · fixed "+inr(fx[c]):""}</span></td><td class="num" style="text-align:right">${avg[c]!=null?inr(avg[c]):"–"}</td><td class="num" style="text-align:right">${ideal?inr(ideal):""}</td><td style="padding-left:8px"><input data-cb="${esc(c)}" type="number" inputmode="decimal" min="0" value="${st.catBudgets[c]||""}" aria-label="${esc(c)} limit" style="text-align:right;padding:6px 8px"></td></tr>`}).join("")}</table>
  <div id="planSum" style="margin-top:12px;font-size:15px"></div>
  <div class="acts"><button class="pri" id="saveB">Save my plan</button></div></section>`}
-function planSum(){const el=$("#planSum");if(!el)return;const inc=incomeBase(),sv=+$("#saveAmt").value||0,tot=[...document.querySelectorAll("[data-cb]")].reduce((a,i)=>a+(+i.value||0),0);
- el.innerHTML=inc?`Limits add up to <b>${inr(tot)}</b>. You'd save <b class="${inc-tot>=sv?"pos":"neg"}">${inr(inc-tot)}</b> (${Math.round((inc-tot)/inc*100)}%) of ${inr(inc)}. ${inc-tot>sv?`${inr(inc-tot-sv)} is still free to assign or save.`:inc-tot<sv?`That's ${inr(sv-(inc-tot))} short of your savings target. Lower some wants.`:"Exactly on target. 👌"}`:`Limits add up to <b>${inr(tot)}</b> a month.`}
+function planSum(){const el=$("#planSum"),pc=$("#planCalc");if(!el)return;const inc=incomeBase(),sv=+$("#saveAmt").value||0,lim={};document.querySelectorAll("[data-cb]").forEach(i=>{if(+i.value)lim[i.dataset.cb]=+i.value});
+ const tot=sum(lim),fx=fixedByCat(),fixedT=sum(fx),left=inc-sv-fixedT,split=tot-fixedT,rest=left-split;
+ const fxList=[...bills().map(b=>[b.name,b.amt]),...recurring().filter(r=>r.every==="Monthly"&&!isBillish(r)).map(r=>[r.payee,r.amt])].sort((a,b)=>b[1]-a[1]).map(([n,v])=>`${esc(n)} ${inr(v)}`).join(", ");
+ if(!inc){pc.innerHTML=`<p class="note" style="margin:0">Add your monthly income in "Choose a plan" above, and Paisa will work out how much is left after savings and fixed bills.</p>`;el.innerHTML=`Limits add up to <b>${inr(tot)}</b> a month.`;return}
+ const line=(l,v,c="")=>`<div style="display:flex;justify-content:space-between;gap:8px;padding:5px 0;${c}"><span>${l}</span><b class="num">${v}</b></div>`;
+ pc.innerHTML=`<div style="background:var(--bg);border-radius:14px;padding:10px 14px;font-size:15px">${line("Income",inr(inc))}${line("− Savings",inr(sv))}${line(`− Fixed bills${fxList?`<br><span class="note" style="margin:0">${fxList}</span>`:""}`,inr(fixedT))}
+  ${line(left>=0?"<b>Left to split</b>":"<b>Short by</b>",`<span class="${left>=0?"pos":"neg"}" style="font-size:20px">${inr(Math.abs(left))}</span>`,"border-top:2px solid var(--ink);margin-top:4px;padding-top:8px")}</div>
+  ${left<0?`<p class="neg" style="font-size:14px;margin:8px 0 0">Savings plus fixed bills are more than your income. Lower the savings amount.</p>`:""}`;
+ el.innerHTML=left<0?"":`<div style="background:var(--mist);border-radius:14px;padding:10px 14px">${line("Split across categories",inr(Math.max(0,split)))}${line(rest>=0?"<b>Still to split</b>":"<b>Over by</b>",`<span class="${rest>=0?"pos":"neg"}">${inr(Math.abs(rest))}</span>`)}<p class="note" style="margin:4px 0 0">${rest>0?(split<=0?"":"That's more than you usually spend. ")+`Put it in a category, or <button type="button" class="ghost" data-addsave="${Math.floor(rest)}" style="min-height:32px;padding:0 10px;font-size:14px">add ${inr(rest)} to savings</button>`:rest<0?"Lower a few limits, or save a little less.":"Every rupee has a job. 👌"} Total plan ${inr(tot)}/month.</p></div>`}
 function plans(){const {avg,basis}=baseAvg(),inc=incomeBase(),fixed=fixedByCat();
  const cats=CATS.map(([c])=>c),need={},wantW={};
  cats.forEach(c=>{if(NEEDS.includes(c)){const v=Math.max(avg[c]||0,fixed[c]||0);if(v)need[c]=r100(v)}else wantW[c]=avg[c]||0});
@@ -490,7 +503,7 @@ function excel(scope){if(!window.XLSX){note("Excel library didn't load. Reload t
  saveFile(new Blob([out],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}),scope==="all"?`Paisa-all-${today()}.xlsx`:`Paisa-${scope}.xlsx`);
  if(scope!=="all"){S.settings.exported={...(S.settings.exported||{}),[scope]:true};saveSet();setTimeout(render,500)}}
 function note(m){const t=$("#toast");t.textContent=m;t.classList.add("on");setTimeout(()=>t.classList.remove("on"),3500)}
-function render(){applyCats();setTimeout(()=>{if(tab==="budget")planSum()},0);$("#mlabel").textContent=mlabel(cur);$("#ttl").textContent={home:"Overview",log:"Log",split:"Split",budget:"Budget"}[tab];
+function render(){applyCats();setTimeout(()=>{if(tab==="budget"&&$("#saveAmt")){if(!Object.keys(S.settings.catBudgets||{}).length&&incomeBase())fillSplit();planSum()}},0);$("#mlabel").textContent=mlabel(cur);$("#ttl").textContent={home:"Overview",log:"Log",split:"Split",budget:"Budget"}[tab];
  document.querySelector(".mnav").style.visibility=tab==="home"||tab==="log"?"visible":"hidden";
  document.querySelectorAll("[data-tab]").forEach(b=>b.setAttribute("aria-current",b.dataset.tab===tab));
  $("#view").innerHTML={home,log,split,budget}[tab]();}
@@ -575,13 +588,14 @@ $("#view").addEventListener("click",ev=>{const t=ev.target;
  const pb=t.closest("[data-plan]");if(pb){const p=plans().list[+pb.dataset.plan];if(p){S.settings.budget=p.total;S.settings.catBudgets={...p.cats};S.settings.plan=p.name;saveSet();tab="home";render();note(`${p.name} plan applied: ${inr(p.total)} a month.`)}}
  if(t.closest("#saveB")){const cb={};document.querySelectorAll("[data-cb]").forEach(i=>{if(+i.value)cb[i.dataset.cb]=+i.value});const tot=sum(cb),inc=incomeBase(),sv=$("#saveAmt").value;
   S.settings.catBudgets=cb;S.settings.budget=tot||(inc&&sv!==""?r100(inc-(+sv)):S.settings.budget);S.settings.saveAmt=sv===""?"":+sv;S.settings.plan="My plan";saveSet();tab="home";render();note(`Your plan is saved: ${inr(S.settings.budget)} a month.`)}
- const sp=t.closest("[data-savep]");if(sp){$("#saveAmt").value=r100(incomeBase()*sp.dataset.savep/100);planSum()}
- if(t.closest("#autoFill")){const inc=incomeBase(),sv=+$("#saveAmt").value||0,{avg}=baseAvg(),total=inc?inc-sv:Math.max(0,sum(avg)-sv);if(!total){note("Add your income or a few weeks of spending first.");return}const L=autoLimits(total);document.querySelectorAll("[data-cb]").forEach(i=>i.value=L[i.dataset.cb]||"");planSum()}
+ const as=t.closest("[data-addsave]");if(as){$("#saveAmt").value=(+$("#saveAmt").value||0)+(+as.dataset.addsave);planSum()}
+ const sp=t.closest("[data-savep]");if(sp){$("#saveAmt").value=r100(incomeBase()*sp.dataset.savep/100);fillSplit();planSum()}
+ if(t.closest("#autoFill")){if(incomeBase()){fillSplit();planSum()}else{const sv=+$("#saveAmt").value||0,{avg}=baseAvg(),total=Math.max(0,sum(avg)-sv);if(!total){note("Add your income or a few weeks of spending first.");return}const L=autoLimits(total);document.querySelectorAll("[data-cb]").forEach(i=>i.value=L[i.dataset.cb]||"");planSum()}}
  const xb=t.closest("[data-xls]");if(xb)excel(xb.dataset.xls);
  if(t.closest("#backup")){const box=LS.get("paisa.enc");if(!box)return note("Nothing saved yet.");saveFile(new Blob([JSON.stringify({app:"paisa",enc:true,...JSON.parse(box)})],{type:"application/json"}),`Paisa-backup-${today()}.json`);S.settings.lastBackup=today();saveSet()}
  if(t.closest("#lockNow"))lockNow();
  if(t.closest("#chPin"))changePin()});
-$("#view").addEventListener("input",ev=>{if(ev.target.id==="saveAmt"||ev.target.dataset.cb!==undefined)planSum();if(ev.target.id==="q"){q=ev.target.value.toLowerCase();const p=ev.target.selectionStart;render();const n=$("#q");n.focus();n.setSelectionRange(p,p)}});
+$("#view").addEventListener("input",ev=>{if(ev.target.id==="saveAmt")fillSplit();if(ev.target.id==="saveAmt"||ev.target.dataset.cb!==undefined)planSum();if(ev.target.id==="q"){q=ev.target.value.toLowerCase();const p=ev.target.selectionStart;render();const n=$("#q");n.focus();n.setSelectionRange(p,p)}});
 $("#view").addEventListener("change",ev=>{if(ev.target.id==="fc"){fc=ev.target.value;render()}
  if(ev.target.id==="inc"||ev.target.id==="payday"){S.settings.income=+$("#inc").value||0;S.settings.payday=Math.min(31,Math.max(0,Math.round(+$("#payday").value||0)));saveSet();render()}
  if(ev.target.id==="restore"){const f=ev.target.files[0];ev.target.value="";if(!f)return;f.text().then(s=>{const d=JSON.parse(s);if(!d||d.app!=="paisa")throw 0;
